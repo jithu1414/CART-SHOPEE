@@ -1,0 +1,17 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.zip
+*.log
+backend/artifacts/*
+!backend/artifacts/.gitkeep
+backend/data/uploads/
+backend/data/cartsense_synthetic_cart_sessions_100k.csv
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+
+
