@@ -32,6 +32,7 @@ interface WorkspaceContextValue {
   activeDashboard: UniversalDashboard | null;
   activePreview: { columns: string[]; rows: Array<Record<string, any>> } | null;
   activeJob: AutoMLJobStatus | null;
+  jobStartedAt: number | null;
   runs: TrainingRunHistoryItem[];
   loading: boolean;
   error: string;
@@ -61,6 +62,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [activeDashboard, setActiveDashboard] = useState<UniversalDashboard | null>(null);
   const [activePreview, setActivePreview] = useState<{ columns: string[]; rows: Array<Record<string, any>> } | null>(null);
   const [activeJob, setActiveJob] = useState<AutoMLJobStatus | null>(null);
+  const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
   const [runs, setRuns] = useState<TrainingRunHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -84,7 +86,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       return res.datasets;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to load uploaded datasets.");
+      setError(cause instanceof Error ? cause.message : "Failed to load datasets.");
       return [];
     }
   }, [activeDatasetId]);
@@ -95,6 +97,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveDashboard(null);
       setActivePreview(null);
       setActiveJob(null);
+      setJobStartedAt(null);
       setRuns([]);
       return;
     }
@@ -112,6 +115,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActivePreview(prev);
       setActiveDashboard(dash);
       setActiveJob(jobRes.job);
+      if (jobRes.job && (jobRes.job.status === "queued" || jobRes.job.status === "running")) {
+        setJobStartedAt((prevTime) => prevTime ?? (Date.parse(jobRes.job?.created_at || "") || Date.now()));
+      }
       setRuns(runsRes.runs);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to load dataset workspace.");
@@ -130,6 +136,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     stopPolling();
     setActiveDatasetId(next);
     setActiveJob(null);
+    setJobStartedAt(null);
     try { localStorage.setItem(STORAGE_KEY, next); } catch { /* ignore */ }
   }, [stopPolling]);
 
@@ -143,7 +150,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => stopPolling();
   }, [activeDatasetId, loadUploadedWorkspace, stopPolling]);
 
-  // Poll running job until terminal status, then refresh dashboard, detail, and history
   useEffect(() => {
     stopPolling();
     if (!activeJob || activeDatasetId === DEFAULT_DATASET_ID) return;
@@ -160,7 +166,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch {
-        // Ignore transient polling hiccup; next cycle retries if needed
+        // Retry automatically on next render cycle if transient
       }
     }, 850);
 
@@ -177,10 +183,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (targetId !== activeDatasetId) {
           selectDataset(targetId);
         }
+        setJobStartedAt(Date.now());
         setActiveJob(job);
         return job;
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Failed to start One-Click AutoML.");
+        setError(cause instanceof Error ? cause.message : "Failed to start training.");
         return null;
       }
     },
@@ -194,7 +201,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveJob(updated);
       await loadUploadedWorkspace(activeJob.dataset_id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to cancel job.");
+      setError(cause instanceof Error ? cause.message : "Failed to cancel training.");
     }
   }, [activeDatasetId, activeJob, loadUploadedWorkspace]);
 
@@ -208,6 +215,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         activeDashboard,
         activePreview,
         activeJob,
+        jobStartedAt,
         runs,
         loading,
         error,

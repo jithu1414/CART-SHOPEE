@@ -391,6 +391,18 @@ export const universalApi = {
       method: "POST",
       body: JSON.stringify({ model, features }),
     }),
+  listPredictions: (datasetId: string) =>
+    req<{
+      predictions: Array<{
+        id: number;
+        model: string;
+        task_type: string;
+        input_features: Record<string, any>;
+        output: Record<string, any>;
+        latency_ms: number;
+        created_at: string;
+      }>;
+    }>(`/api/datasets/${encodeURIComponent(datasetId)}/predictions`),
   deleteDataset: (datasetId: string) =>
     req<{ deleted: boolean; dataset_id: string }>(`/api/datasets/${encodeURIComponent(datasetId)}`, {
       method: "DELETE",

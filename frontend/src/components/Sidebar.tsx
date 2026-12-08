@@ -1,116 +1,111 @@
+import { useState } from "react";
 import {
-  Activity, ArrowRight, BarChart3, ChartNoAxesCombined, CircleDollarSign,
-  FileText, History, Home, Layers, PanelLeftClose, PanelLeftOpen, Play, Settings,
-  ShoppingCart, Sparkles, Target, UploadCloud, Users, Waypoints,
+  Activity, ChevronDown, ChevronRight, FileText, Gift,
+  HelpCircle, History, Home, Layers, Settings,
+  ShoppingBag, ShoppingCart, Sparkles, UploadCloud,
 } from "lucide-react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { useWorkspace } from "../context/WorkspaceContext";
 
-const groups = [
-  {
-    label: "",
-    items: [
-      { label: "Dashboard", to: "/", icon: Home },
-      { label: "Dataset & AutoML", to: "/datasets", icon: UploadCloud },
-      { label: "Dataset Overview", to: "/sessions", icon: Activity },
-      { label: "Customer Insights", to: "/insights", icon: Users },
-    ],
-  },
-  {
-    label: "ML & Explainability",
-    items: [
-      { label: "Model Lab", to: "/models", icon: Layers },
-      { label: "Training History", to: "/history", icon: History },
-      { label: "Feature Importance", to: "/features", icon: ChartNoAxesCombined },
-      { label: "SHAP Explainability", to: "/explain", icon: Waypoints },
-    ],
-  },
-  {
-    label: "Optimization & Reports",
-    items: [
-      { label: "Prediction Simulator", to: "/simulator", icon: Play },
-      { label: "Nudge Optimization", to: "/nudges", icon: Target },
-      { label: "Report Center", to: "/reports", icon: FileText },
-    ],
-  },
-  {
-    label: "System",
-    items: [
-      { label: "Settings", to: "/settings", icon: Settings },
-    ],
-  },
+const primaryNav = [
+  { label: "Home", to: "/", icon: Home, match: ["/"] },
+  { label: "Add Data", to: "/add-data", icon: UploadCloud, match: ["/add-data", "/datasets"] },
+  { label: "Check a Cart", to: "/check-cart", icon: ShoppingBag, match: ["/check-cart", "/simulator"] },
+  { label: "Why Carts Are Left", to: "/why-abandoned", icon: HelpCircle, match: ["/why-abandoned", "/explain"] },
+  { label: "Plan a Nudge", to: "/plan-nudge", icon: Gift, match: ["/plan-nudge", "/nudges", "/profit", "/thresholds"] },
+  { label: "Models", to: "/models", icon: Layers, match: ["/models", "/training", "/training-progress"] },
+  { label: "Insights", to: "/insights", icon: Sparkles, match: ["/insights"] },
+  { label: "Reports", to: "/reports", icon: FileText, match: ["/reports"] },
+];
+
+const moreToolsNav = [
+  { label: "Analytics", to: "/sessions", icon: Activity },
+  { label: "Predictions History", to: "/predictions", icon: History },
+  { label: "Training History", to: "/history", icon: History },
 ];
 
 export default function Sidebar({
   onNavigate,
-  onToggleCollapse,
-  collapsed = false,
 }: {
   onNavigate?: () => void;
-  onToggleCollapse?: () => void;
-  collapsed?: boolean;
 }) {
   const location = useLocation();
-  const { isDefaultWorkspace, activeDetail } = useWorkspace();
+  const [moreOpen, setMoreOpen] = useState(() =>
+    moreToolsNav.some((item) => location.pathname === item.to),
+  );
 
   return (
-    <aside className={`sidebar${collapsed ? " is-collapsed" : ""}`}>
+    <aside className="sidebar">
       <div className="brand-row">
         <Link className="brand" to="/" onClick={onNavigate} title="CartSense AI">
-          <span className="brand-mark"><ShoppingCart size={20} strokeWidth={2.2} /></span>
+          <span className="brand-mark"><ShoppingCart size={17} strokeWidth={2.2} /></span>
           <span className="brand-copy">
             <strong>CartSense <span>AI</span></strong>
-            <small>{isDefaultWorkspace ? "E-Commerce Intelligence" : activeDetail?.dataset.name ?? "Dataset Workspace"}</small>
+            <small>Cart insights</small>
           </span>
         </Link>
+      </div>
+
+      <nav className="nav-groups" aria-label="Main navigation">
+        {primaryNav.map(({ label, to, icon: Icon, match }) => {
+          const active = match.includes(location.pathname);
+          return (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === "/"}
+              onClick={onNavigate}
+              className={`nav-link${active ? " active" : ""}`}
+            >
+              <Icon size={16} strokeWidth={1.9} />
+              <span>{label}</span>
+            </NavLink>
+          );
+        })}
+
         <button
           type="button"
-          className="sidebar-collapse icon-button"
-          onClick={onToggleCollapse}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="nav-link"
+          style={{ justifyContent: "space-between", color: "#8E95A0", fontSize: 12, marginTop: 6 }}
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((v) => !v)}
         >
-          {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          <span>More Tools</span>
+          {moreOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
-      </div>
-      <nav className="nav-groups" aria-label="Main navigation">
-        {groups.map((group, idx) => (
-          <div className="nav-group" key={group.label || `group-${idx}`}>
-            {group.label && <p className="nav-label">{group.label}</p>}
-            {group.items.map(({ label, to, icon: Icon }) => (
+
+        {moreOpen && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingLeft: 8 }}>
+            {moreToolsNav.map(({ label, to, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
-                end={to === "/"}
                 onClick={onNavigate}
-                title={collapsed ? label : undefined}
-                className={({ isActive }) => (
-                  `nav-link${isActive || (to === "/models" && location.pathname === "/training") ? " active" : ""}`
-                )}
+                className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               >
-                <Icon size={17} strokeWidth={1.9} /><span>{label}</span>
+                <Icon size={15} strokeWidth={1.9} />
+                <span>{label}</span>
               </NavLink>
             ))}
           </div>
-        ))}
+        )}
       </nav>
+
       <div className="sidebar-bottom">
-        <div className="sidebar-glow-wave" aria-hidden="true" />
-        <Link className="plan-card" to={isDefaultWorkspace ? "/datasets" : "/models"} onClick={onNavigate}>
-          <span className="plan-icon"><Sparkles size={16} /></span>
-          <span className="plan-copy">
-            <strong>{isDefaultWorkspace ? "One-Click AutoML" : "Explore Model Lab"}</strong>
-            <small>
-              {isDefaultWorkspace
-                ? "Upload any CSV or Excel dataset for instant ML & SHAP."
-                : `Active task: ${activeDetail?.dataset.active_task ?? "auto"}`}
-            </small>
-            <span className="plan-action">{isDefaultWorkspace ? "Open Dataset Studio" : "Open Model Lab"} <ArrowRight size={13} /></span>
-          </span>
-        </Link>
-        <div className="sidebar-mini-links" aria-hidden="true">
-          <BarChart3 size={12} />
-          <CircleDollarSign size={12} />
+        <NavLink
+          to="/settings"
+          onClick={onNavigate}
+          className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+        >
+          <Settings size={16} strokeWidth={1.9} />
+          <span>Settings</span>
+        </NavLink>
+
+        <div className="sidebar-user">
+          <span className="sidebar-avatar">JJ</span>
+          <div className="sidebar-user-meta">
+            <strong>Workspace</strong>
+            <small>Local Edition</small>
+          </div>
         </div>
       </div>
     </aside>

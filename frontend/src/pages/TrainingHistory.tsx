@@ -1,20 +1,14 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock3, Database, History, Play, ShieldAlert, XCircle } from "lucide-react";
-import { Link } from "react-router-dom";
+import { CheckCircle2, Clock3, History, Play, ShieldAlert, XCircle } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import AutoMLProgressBanner from "../components/AutoMLProgressBanner";
 import PageHeading from "../components/PageHeading";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, type ModelsResponse } from "../services/api";
 
 export default function TrainingHistory() {
-  const {
-    isDefaultWorkspace,
-    activeDetail,
-    activeJob,
-    runs,
-    startOneClickAutoML,
-    cancelActiveJob,
-  } = useWorkspace();
+  const navigate = useNavigate();
+  const { isDefaultWorkspace, activeDetail, activeJob, runs, startOneClickAutoML, cancelActiveJob } = useWorkspace();
   const [defaultModels, setDefaultModels] = useState<ModelsResponse | null>(null);
 
   useEffect(() => {
@@ -26,42 +20,31 @@ export default function TrainingHistory() {
     return (
       <div className="page-stack">
         <PageHeading
-          eyebrow="SYSTEM  /  TRAINING HISTORY"
-          title="CartSense 100K Training History"
-          description="Chronological 70/15/15 run metadata for the built-in CartSense synthetic dataset. Switch to an uploaded dataset to inspect multi-run AutoML job logs."
-          action={<Link className="button button-primary" to="/models"><Play size={15} /> Open Model Lab</Link>}
+          eyebrow="MORE TOOLS · TRAINING HISTORY"
+          title="Training History"
+          description="Chronological run details for the built-in Demo Data workspace. Switch to an uploaded dataset to view multi-run job logs."
+          action={<Link className="button button-primary" to="/models"><Play size={15} /> Open Models</Link>}
         />
         <article className="panel table-panel">
           <div className="panel-heading">
             <div>
-              <h2>Active CartSense Artifact Manifest</h2>
-              <p>Latest persisted run on backend/artifacts</p>
+              <h2>Saved Demo Models</h2>
+              <p>Persisted classifiers on backend/artifacts</p>
             </div>
-            <History size={18} className="muted-icon" />
+            <History size={18} color="#8A909B" />
           </div>
           {defaultModels?.trained ? (
             <div className="table-scroll">
               <table>
                 <thead>
-                  <tr>
-                    <th>Selected Model</th>
-                    <th>Trained At</th>
-                    <th>Split Strategy</th>
-                    <th>Models Fitted</th>
-                    <th>Validation PR-AUC</th>
-                    <th>Test F1</th>
-                  </tr>
+                  <tr><th>Model</th><th>Status</th><th>Last Trained</th><th>PR-AUC</th><th>F1 Score</th></tr>
                 </thead>
                 <tbody>
                   {defaultModels.models.map((m) => (
-                    <tr key={m.name}>
-                      <td>
-                        <strong>{m.name}</strong>
-                        {m.name === defaultModels.selected_model && <span className="best-pill" style={{ marginLeft: 8 }}>ACTIVE</span>}
-                      </td>
+                    <tr key={m.name} className={m.name === defaultModels.selected_model ? "active-dataset-row" : ""}>
+                      <td><strong>{m.name}</strong> {m.name === defaultModels.selected_model && <span className="pill pill-green">Best Model</span>}</td>
+                      <td>Ready</td>
                       <td>{defaultModels.trained_at ? new Date(defaultModels.trained_at).toLocaleString() : "—"}</td>
-                      <td>70 / 15 / 15 chronological</td>
-                      <td>{defaultModels.models.length}</td>
                       <td>{m.metrics.pr_auc.toFixed(4)}</td>
                       <td>{m.metrics.f1_score.toFixed(4)}</td>
                     </tr>
@@ -70,27 +53,34 @@ export default function TrainingHistory() {
               </table>
             </div>
           ) : (
-            <div className="chart-empty">No CartSense training run found yet. Open Model Lab to train.</div>
+            <div style={{ padding: 24, textAlign: "center", color: "#8A909B" }}>
+              No trained models found yet. Open Models to train.
+            </div>
           )}
         </article>
       </div>
     );
   }
 
+  async function startNew() {
+    const job = await startOneClickAutoML();
+    if (job) navigate("/training-progress");
+  }
+
   return (
     <div className="page-stack">
       <PageHeading
-        eyebrow={`TRAINING HISTORY  /  ${activeDetail?.dataset.name ?? "DATASET"}`}
-        title="Model Training & AutoML Run Ledger"
-        description="Complete audit history of queued, completed, failed, and cancelled training runs with dataset SHA-256 verification and model reproducibility."
+        eyebrow={`MORE TOOLS · TRAINING HISTORY · ${activeDetail?.dataset.name ?? ""}`}
+        title="Training History"
+        description="Record of all completed, running, cancelled, and failed training runs for your dataset."
         action={
           <button
             type="button"
             className="button button-primary"
             disabled={activeJob?.status === "queued" || activeJob?.status === "running"}
-            onClick={() => void startOneClickAutoML()}
+            onClick={() => void startNew()}
           >
-            <Play size={15} /> Analyze &amp; Train All Models
+            <Play size={15} /> Train Models
           </button>
         }
       />
@@ -100,48 +90,42 @@ export default function TrainingHistory() {
       <article className="panel table-panel">
         <div className="panel-heading">
           <div>
-            <h2>Training Runs ({runs.length})</h2>
-            <p>Active run ID: <code>{activeDetail?.dataset.active_run_id ?? "none"}</code> · Dataset SHA-256: <code>{activeDetail?.dataset.sha256?.slice(0, 14) ?? "—"}</code></p>
+            <h2>All Runs ({runs.length})</h2>
+            <p>Active working run: <code>{activeDetail?.dataset.active_run_id ?? "none"}</code></p>
           </div>
-          <Database size={18} className="muted-icon" />
         </div>
         {runs.length === 0 ? (
-          <div className="chart-empty">No training runs recorded yet for this dataset. Click &ldquo;Analyze &amp; Train All Models&rdquo; above.</div>
+          <div style={{ padding: 24, textAlign: "center", color: "#8A909B" }}>
+            No training runs recorded for this dataset yet.
+          </div>
         ) : (
           <div className="table-scroll">
             <table>
               <thead>
-                <tr>
-                  <th>Run ID</th>
-                  <th>Status</th>
-                  <th>Task &amp; Target</th>
-                  <th>Selected Model</th>
-                  <th>Models Summary</th>
-                  <th>Timestamp</th>
-                </tr>
+                <tr><th>Run ID</th><th>Status</th><th>Task &amp; Target</th><th>Best Model</th><th>Results</th><th>Date</th></tr>
               </thead>
               <tbody>
                 {runs.map((run) => (
                   <tr key={run.run_id} className={run.is_active ? "active-dataset-row" : ""}>
                     <td>
                       <code>{run.run_id}</code>
-                      {run.is_active && <span className="best-pill" style={{ marginLeft: 6 }}>ACTIVE</span>}
+                      {run.is_active && <span className="pill pill-green" style={{ marginLeft: 6 }}>Active</span>}
                     </td>
                     <td>
-                      <span className="run-status-cell">
-                        {run.status === "completed" ? <CheckCircle2 size={14} color="#22B573" /> : run.status === "cancelled" ? <XCircle size={14} color="#E6A23C" /> : run.status === "failed" ? <ShieldAlert size={14} color="#EF4444" /> : <Clock3 size={14} />}
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, textTransform: "capitalize" }}>
+                        {run.status === "completed" ? <CheckCircle2 size={14} color="#1B9C63" /> : run.status === "cancelled" ? <XCircle size={14} color="#C97A16" /> : run.status === "failed" ? <ShieldAlert size={14} color="#D6453A" /> : <Clock3 size={14} />}
                         {run.status}
                       </span>
-                      {run.error_message && <div><small style={{ color: "#EF4444" }}>{run.error_message}</small></div>}
+                      {run.error_message && <div style={{ color: "#D6453A", fontSize: 12 }}>{run.error_message}</div>}
                     </td>
                     <td>
                       <strong>{run.task_type.replaceAll("_", " ")}</strong>
-                      <div><small>{run.target_column ?? "unsupervised"}</small></div>
+                      <div style={{ fontSize: 12, color: "#8A909B" }}>{run.target_column ?? "Unsupervised"}</div>
                     </td>
                     <td>{run.selected_model ?? "—"}</td>
                     <td>
                       {run.models_summary.length > 0
-                        ? run.models_summary.map((m) => `${m.label ?? m.name} (${m.selection_score})`).join(" · ")
+                        ? run.models_summary.map((m) => `${m.label ?? m.name}: ${m.selection_score}`).join(" · ")
                         : run.progress?.message ?? "—"}
                     </td>
                     <td>{new Date(run.created_at).toLocaleString()}</td>

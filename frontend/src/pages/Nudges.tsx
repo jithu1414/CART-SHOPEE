@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { CircleHelp, CircleDollarSign, FlaskConical } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, Check, ChevronDown, ChevronRight, CircleDollarSign, FlaskConical, Gift, ShoppingCart } from "lucide-react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Link } from "react-router-dom";
-import MetricCard from "../components/MetricCard";
 import PageHeading from "../components/PageHeading";
 import { api, type ABTestResult, type ModelsResponse, type NudgeOptimization } from "../services/api";
 
@@ -14,11 +13,14 @@ const money = (value: number) => {
 export default function Nudges() {
   const [models, setModels] = useState<ModelsResponse | null>(null);
   const [model, setModel] = useState("");
-  const [recoveryRate, setRecoveryRate] = useState(0.1);
+  const [offerType, setOfferType] = useState<"free_delivery" | "coupon" | "reminder">("free_delivery");
   const [nudgeCost, setNudgeCost] = useState(30);
-  const [recoveredOrderMargin, setRecoveredOrderMargin] = useState(80);
-  const [threshold, setThreshold] = useState<number | undefined>(undefined);
+  const [recoveryRate, setRecoveryRate] = useState(0.18);
+  const [recoveredOrderMargin, setRecoveredOrderMargin] = useState(120);
+  const [targetSegment, setTargetSegment] = useState<"high" | "medium_high">("high");
   const [scenario, setScenario] = useState<NudgeOptimization | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [experimentBusy, setExperimentBusy] = useState(false);
@@ -27,89 +29,225 @@ export default function Nudges() {
   const [experimentResult, setExperimentResult] = useState<ABTestResult | null>(null);
 
   useEffect(() => {
-    api.models().then((result) => { setModels(result); setModel(result.selected_model ?? ""); })
+    api.models()
+      .then((res) => {
+        setModels(res);
+        const sel = res.selected_model ?? "";
+        setModel(sel);
+        if (sel && res.trained) {
+          return api.optimizeNudges({
+            model: sel,
+            recovery_rate: recoveryRate,
+            nudge_cost: nudgeCost,
+            recovered_order_margin: recoveredOrderMargin,
+            threshold: 0.65,
+          }).then(setScenario);
+        }
+      })
       .catch((cause: Error) => setError(cause.message));
   }, []);
 
-  useEffect(() => {
-    if (!model || !models?.trained) return;
-    setBusy(true);
-    api.optimizeNudges({ model, recovery_rate: recoveryRate, threshold, nudge_cost: nudgeCost, recovered_order_margin: recoveredOrderMargin })
-      .then((result) => { setScenario(result); setThreshold(result.recommended_threshold); setError(""); })
-      .catch((cause: Error) => setError(cause.message))
-      .finally(() => setBusy(false));
-  }, [model, recoveryRate, nudgeCost, recoveredOrderMargin, models?.trained]);
+  function handleOfferChange(next: "free_delivery" | "coupon" | "reminder") {
+    setOfferType(next);
+    if (next === "free_delivery") setNudgeCost(40);
+    else if (next === "coupon") setNudgeCost(80);
+    else setNudgeCost(10);
+  }
 
-  const best = useMemo(() => {
-    const rows = scenario?.rows ?? [];
-    return rows.reduce<NudgeOptimization["rows"][number] | null>((current, row) =>
-      current === null || row.estimated_profit > current.estimated_profit ? row : current, null);
-  }, [scenario]);
-
-  async function calculate() {
+  async function runSimulation(event: FormEvent) {
+    event.preventDefault();
+    if (!model) return;
     setBusy(true);
     setError("");
-    try { setScenario(await api.optimizeNudges({ model, recovery_rate: recoveryRate, threshold, nudge_cost: nudgeCost, recovered_order_margin: recoveredOrderMargin })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not calculate scenario."); }
-    finally { setBusy(false); }
+    const cutoff = targetSegment === "high" ? 0.65 : 0.40;
+    try {
+      setScenario(
+        await api.optimizeNudges({
+          model,
+          recovery_rate: recoveryRate,
+          nudge_cost: nudgeCost,
+          recovered_order_margin: recoveredOrderMargin,
+          threshold: cutoff,
+        }),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not calculate nudge simulation.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function evaluateExperiment(event: FormEvent) {
     event.preventDefault();
     setExperimentBusy(true);
     setError("");
-    try { setExperimentResult(await api.evaluateExperiment({ ...experiment, randomized_assignment: randomized })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not evaluate the experiment."); }
-    finally { setExperimentBusy(false); }
+    try {
+      setExperimentResult(await api.evaluateExperiment({ ...experiment, randomized_assignment: randomized }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not evaluate experiment.");
+    } finally {
+      setExperimentBusy(false);
+    }
   }
+
+  const estRecoveredOrders = scenario ? Math.round(scenario.true_positives * recoveryRate) : 0;
+  const estRevenue = estRecoveredOrders * recoveredOrderMargin;
 
   return (
     <div className="page-stack">
-      <PageHeading eyebrow="OPTIMIZATION  /  SCENARIO PLANNER" title="Plan a recovery scenario." description="Compare model thresholds against an explicit recovery-rate and cost assumption." action={<span className="scenario-tag"><CircleDollarSign size={15} /> Scenario estimate</span>} />
-      <div className="notice notice-amber"><span className="notice-icon"><CircleHelp size={17} /></span><span>Abandonment risk is not nudge eligibility, response, or recovered purchase. Recovery rate is an assumption. All model data is synthetic; verify effectiveness with randomized treatment/control groups.</span></div>
+      <PageHeading
+        title="Plan a nudge"
+        description="Find the best offer to bring shoppers back."
+      />
+
       {error && <div className="alert error">{error}</div>}
-      {!models?.trained ? <div className="empty-panel"><h2>{models?.dataset_available ? "Train models before optimizing" : "Synthetic dataset required"}</h2><p>No sample profits or threshold curves are shown unless calculated from actual model validation predictions.</p><Link className="button button-primary" to="/models">{models?.dataset_available ? "Go to Model Lab" : "Dataset setup status"}</Link></div> :
-        <>
-        {scenario && <section className="metric-grid nudge-metrics">
-          <MetricCard label="Suggested threshold" value={scenario.recommended_threshold.toFixed(2)} note="Highest scenario profit on validation data" icon={CircleDollarSign} tone="violet" />
-          <MetricCard label="Predicted sessions targeted" value={((best?.true_positives ?? 0) + (best?.false_positives ?? 0)).toLocaleString("en-IN")} note={`${(best?.true_positives ?? 0).toLocaleString("en-IN")} abandoned · ${(best?.false_positives ?? 0).toLocaleString("en-IN")} purchase labels`} icon={CircleDollarSign} tone="blue" />
-          <MetricCard label="Estimated scenario profit" value={money(best?.estimated_profit ?? 0)} note="At recommended validation threshold only" icon={CircleDollarSign} tone="mint" />
-          <MetricCard label="Measured recovered orders" value={scenario.actual_recovered_purchases == null ? "Not measured" : scenario.actual_recovered_purchases.toLocaleString("en-IN")} note="Requires a randomized experiment" icon={FlaskConical} tone="amber" />
-        </section>}
-        <div className="nudge-grid">
-          <section className="panel controls-panel">
-            <div className="panel-heading"><div><h2>Scenario inputs</h2><p>Change recovery assumptions and thresholds.</p></div></div>
-            <label className="field"><span>Model</span><select value={model} onChange={(event) => { setModel(event.target.value); setThreshold(undefined); }}>{models.models.map((item) => <option value={item.name} key={item.name}>{item.name}</option>)}</select></label>
-            <label className="range-field"><span>Assumed recovery rate <strong>{(recoveryRate * 100).toFixed(0)}%</strong></span><input type="range" min="0" max="0.8" step="0.01" value={recoveryRate} onChange={(event) => { setRecoveryRate(Number(event.target.value)); setThreshold(undefined); }} /><small>Unmeasured scenario input; do not infer it from abandonment probability.</small></label>
-            <label className="range-field"><span>Operating threshold <strong>{(threshold ?? scenario?.recommended_threshold ?? 0).toFixed(2)}</strong></span><input type="range" min="0.01" max="1" step="0.01" value={threshold ?? scenario?.recommended_threshold ?? 0.5} onChange={(event) => setThreshold(Number(event.target.value))} /><small>Compare candidates using validation predictions. A chosen operating threshold is not a treatment decision.</small></label>
-            <div className="assumption-inputs">
-              <label className="field"><span>Nudge cost per targeted session (₹)</span><input type="number" min="0" step="1" value={nudgeCost} onChange={(event) => { setNudgeCost(Number(event.target.value)); setThreshold(undefined); }} /></label>
-              <label className="field"><span>Margin per recovered order (₹)</span><input type="number" min="0" step="1" value={recoveredOrderMargin} onChange={(event) => { setRecoveredOrderMargin(Number(event.target.value)); setThreshold(undefined); }} /></label>
-            </div>
-            <button className="button button-primary full-button" disabled={busy || !model} onClick={calculate}>{busy ? "Calculating…" : "Evaluate selected threshold"}</button>
-            {scenario && <div className="scenario-result"><span>Estimated scenario profit</span><strong>{money(scenario.estimated_profit)}</strong><small>{scenario.true_positives} abandoned labels targeted · {scenario.false_positives} completed-purchase labels targeted</small></div>}
-          </section>
-          <section className="panel profit-panel">
-            <div className="panel-heading"><div><h2>Validation profit by threshold</h2><p>Uses held-out validation labels and supplied recovery assumption</p></div></div>
-            <div className="chart-area profit-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={scenario?.rows ?? []} margin={{ top: 15, right: 15, left: 5, bottom: 0 }}><CartesianGrid vertical={false} stroke="#D8D1C7" /><XAxis dataKey="threshold" tickFormatter={(value: number) => value.toFixed(1)} axisLine={false} tickLine={false} tick={{ fill: "#777B84", fontSize: 11 }} /><YAxis tickFormatter={(value: number) => `₹${value / 1000}k`} axisLine={false} tickLine={false} tick={{ fill: "#777B84", fontSize: 11 }} /><Tooltip labelFormatter={(value) => `Risk threshold: ${Number(value).toFixed(2)}`} formatter={(value: number) => [money(value), "Scenario profit"]} /><ReferenceLine x={best?.threshold} stroke="#E6A23C" strokeDasharray="4 4" /><Line type="monotone" dataKey="estimated_profit" stroke="#22B573" strokeWidth={2.5} dot={false} activeDot={{ r: 5 }} /></LineChart></ResponsiveContainer></div>
-            <div className="best-threshold"><div><span className="best-marker" /><span>Recommended by scenario profit</span></div><strong>{scenario ? `${scenario.recommended_threshold.toFixed(2)} · ${money(best?.estimated_profit ?? 0)}` : "—"}</strong></div>
-            <div className="formula-box">{scenario?.formula ?? `Profit = TP × (₹${recoveredOrderMargin} × recovery rate − ₹${nudgeCost}) − FP × ₹${nudgeCost}`}<br />Validation scenario only. Actual recovered purchases and realized profit: not measured.</div>
-          </section>
+
+      {!models?.trained ? (
+        <div className="empty-panel">
+          <div className="empty-icon"><Gift size={22} /></div>
+          <h2 style={{ margin: 0 }}>Train models first</h2>
+          <p style={{ margin: 0, color: "#626872" }}>Visit Models before running nudge simulations.</p>
+          <Link className="button button-primary" to="/models">Open Models</Link>
         </div>
-        </>
-      }
-      <section className="panel experiment-panel">
-        <div className="panel-heading"><div><h2><FlaskConical size={16} className="inline-icon" /> Measure nudge uplift</h2><p>Enter aggregated outcomes from randomized treatment and control groups.</p></div><span className="scenario-tag">Experiment data only</span></div>
-        <form className="experiment-form" onSubmit={evaluateExperiment}>
-          <div className="experiment-columns">
-            <div className="experiment-group"><strong>Control · no nudge</strong><label className="field"><span>Sessions</span><input type="number" min="1" required value={experiment.control_sessions || ""} onChange={(event) => setExperiment({ ...experiment, control_sessions: Number(event.target.value) })} /></label><label className="field"><span>Completed purchases</span><input type="number" min="0" max={experiment.control_sessions || undefined} required value={experiment.control_purchases || ""} onChange={(event) => setExperiment({ ...experiment, control_purchases: Number(event.target.value) })} /></label></div>
-            <div className="experiment-group"><strong>Treatment · nudge</strong><label className="field"><span>Sessions</span><input type="number" min="1" required value={experiment.treatment_sessions || ""} onChange={(event) => setExperiment({ ...experiment, treatment_sessions: Number(event.target.value) })} /></label><label className="field"><span>Completed purchases</span><input type="number" min="0" max={experiment.treatment_sessions || undefined} required value={experiment.treatment_purchases || ""} onChange={(event) => setExperiment({ ...experiment, treatment_purchases: Number(event.target.value) })} /></label></div>
+      ) : (
+        <>
+          <div className="two-col-grid">
+            <form className="panel form-stack" onSubmit={runSimulation}>
+              <div className="panel-heading"><h2>Nudge configuration</h2></div>
+
+              <label className="field">
+                <span>Offer type</span>
+                <select value={offerType} onChange={(e) => handleOfferChange(e.target.value as any)}>
+                  <option value="free_delivery">Free delivery</option>
+                  <option value="coupon">Discount coupon</option>
+                  <option value="reminder">Checkout reminder</option>
+                </select>
+              </label>
+
+              <label className="field">
+                <span>Offer cost per cart (₹)</span>
+                <input type="number" min={0} step={5} value={nudgeCost} onChange={(e) => setNudgeCost(Number(e.target.value))} />
+              </label>
+
+              <label className="field">
+                <span>Assumed recovery rate ({Math.round(recoveryRate * 100)}%)</span>
+                <input type="range" min={0.02} max={0.60} step={0.01} value={recoveryRate} onChange={(e) => setRecoveryRate(Number(e.target.value))} />
+              </label>
+
+              <label className="field">
+                <span>Target segment</span>
+                <select value={targetSegment} onChange={(e) => setTargetSegment(e.target.value as any)}>
+                  <option value="high">High-risk carts (65%+ risk)</option>
+                  <option value="medium_high">Medium &amp; high-risk carts (40%+ risk)</option>
+                </select>
+              </label>
+
+              <button type="submit" className="button button-primary full-button" disabled={busy}>
+                {busy ? "Running…" : <>Run Simulation <ArrowRight size={15} /></>}
+              </button>
+            </form>
+
+            <section className="panel form-stack" style={{ justifyContent: "space-between" }}>
+              <div>
+                <div className="panel-heading">
+                  <h2>Estimated impact</h2>
+                  <span className="pill pill-neutral">Assumed scenario</span>
+                </div>
+
+                {scenario && (
+                  <div className="impact-trio">
+                    <div className="impact-tile">
+                      <ShoppingCart size={18} color="#FF6B35" style={{ margin: "0 auto" }} />
+                      <strong>~{Math.round(scenario.recovery_rate * 100)}%</strong>
+                      <span>Assumed recovery</span>
+                    </div>
+                    <div className="impact-tile">
+                      <CircleDollarSign size={18} color="#C97A16" style={{ margin: "0 auto" }} />
+                      <strong>{money(estRevenue)}</strong>
+                      <span>Est. recovery value</span>
+                    </div>
+                    <div className="impact-tile">
+                      <CircleDollarSign size={18} color="#16985F" style={{ margin: "0 auto" }} />
+                      <strong style={{ color: scenario.estimated_profit >= 0 ? "#16985F" : "#D6453A" }}>
+                        {scenario.estimated_profit >= 0 ? "+" : ""}{money(scenario.estimated_profit)}
+                      </strong>
+                      <span>Expected profit</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {scenario && (
+                <div className="callout callout-green">
+                  <span className="check-badge"><Check size={12} /></span>
+                  <div>
+                    <strong style={{ display: "block" }}>Recommendation</strong>
+                    <span>
+                      {scenario.estimated_profit >= 0
+                        ? `At a ${Math.round(scenario.recovery_rate * 100)}% assumed recovery rate, targeting ${scenario.true_positives + scenario.false_positives} validation sessions yields an estimated net scenario profit of ${money(scenario.estimated_profit)} (recommended best threshold: ${(scenario.recommended_threshold * 100).toFixed(0)}%). Synthetic estimate only.`
+                        : `At this offer cost and recovery assumption, expected profit is negative. Try lowering the offer cost or raising the target threshold.`}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
-          <label className="randomized-check"><input type="checkbox" checked={randomized} onChange={(event) => setRandomized(event.target.checked)} required /><span>These groups were genuinely randomized and have comparable outcome windows.</span></label>
-          <button className="button button-outline" disabled={experimentBusy || !randomized}>{experimentBusy ? "Evaluating…" : "Evaluate measured uplift"}</button>
-        </form>
-        {experimentResult && <div className="experiment-result"><div><span>Absolute purchase uplift</span><strong>{(experimentResult.absolute_uplift * 100).toFixed(2)} pp</strong></div><div><span>Two-sided p-value (approx.)</span><strong>{experimentResult.two_sided_p_value_approx.toFixed(4)}</strong></div><div><span>Incremental profit estimate</span><strong>{money(experimentResult.estimated_incremental_profit)}</strong></div><p>{experimentResult.interpretation}</p></div>}
-      </section>
+
+          <div className="accordion">
+            <button type="button" className="accordion-trigger" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((o) => !o)}>
+              <span>Advanced Threshold Profit Curve &amp; A/B Test Calculator</span>
+              {advancedOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </button>
+            {advancedOpen && (
+              <div className="accordion-body">
+                <label className="field" style={{ maxWidth: 260 }}>
+                  <span>Average margin per recovered order (₹)</span>
+                  <input type="number" min={1} step={10} value={recoveredOrderMargin} onChange={(e) => setRecoveredOrderMargin(Number(e.target.value))} />
+                </label>
+
+                {scenario && (
+                  <div className="chart-area">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={scenario.rows}>
+                        <CartesianGrid vertical={false} stroke="#E8E1D7" />
+                        <XAxis dataKey="threshold" tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fill: "#8E95A0", fontSize: 11 }} />
+                        <YAxis tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} tick={{ fill: "#8E95A0", fontSize: 11 }} />
+                        <Tooltip labelFormatter={(v) => `Risk threshold: ${Math.round(Number(v) * 100)}%`} formatter={(v: number) => [money(v), "Scenario profit"]} />
+                        <Line type="monotone" dataKey="estimated_profit" stroke="#16985F" strokeWidth={2.5} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+
+                <form className="form-stack" onSubmit={evaluateExperiment}>
+                  <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <FlaskConical size={16} color="#FF6B35" /> Measure Real A/B Experiment
+                  </strong>
+                  <div className="two-col-grid">
+                    <label className="field"><span>Control Sessions</span><input type="number" min={1} required value={experiment.control_sessions || ""} onChange={(e) => setExperiment({ ...experiment, control_sessions: Number(e.target.value) })} /></label>
+                    <label className="field"><span>Control Purchases</span><input type="number" min={0} required value={experiment.control_purchases || ""} onChange={(e) => setExperiment({ ...experiment, control_purchases: Number(e.target.value) })} /></label>
+                    <label className="field"><span>Treatment Sessions</span><input type="number" min={1} required value={experiment.treatment_sessions || ""} onChange={(e) => setExperiment({ ...experiment, treatment_sessions: Number(e.target.value) })} /></label>
+                    <label className="field"><span>Treatment Purchases</span><input type="number" min={0} required value={experiment.treatment_purchases || ""} onChange={(e) => setExperiment({ ...experiment, treatment_purchases: Number(e.target.value) })} /></label>
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                    <input type="checkbox" checked={randomized} onChange={(e) => setRandomized(e.target.checked)} required />
+                    <span>Randomized control and treatment cohorts</span>
+                  </label>
+                  <button className="button button-outline btn-sm" style={{ width: "fit-content" }} disabled={experimentBusy || !randomized}>
+                    {experimentBusy ? "Evaluating…" : "Evaluate Uplift"}
+                  </button>
+                </form>
+
+                {experimentResult && (
+                  <div className="notice">
+                    <span>Uplift: <strong>{(experimentResult.absolute_uplift * 100).toFixed(2)} pp</strong> · p-value {experimentResult.two_sided_p_value_approx.toFixed(4)} — {experimentResult.interpretation}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
